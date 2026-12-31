@@ -15,8 +15,4 @@ config ZMK_LILY58_RGB_FADE_MS
     range 1 5000
     default 300
 
-config ZMK_LILY58_RGB_TEST_MODE
-    bool "Enable temporary Lily58 RGB diagnostics"
-    default n
-
 endif
