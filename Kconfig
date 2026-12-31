@@ -1,0 +1,18 @@
+config ZMK_LILY58_RGB
+    bool "Lily58 per-key RGB"
+    depends on LED_STRIP
+    default n
+
+if ZMK_LILY58_RGB
+
+config ZMK_LILY58_RGB_BRIGHTNESS
+    int "Lily58 RGB brightness (percent)"
+    range 1 100
+    default 20
+
+config ZMK_LILY58_RGB_FADE_MS
+    int "Lily58 per-key LED fade duration (milliseconds)"
+    range 1 5000
+    default 300
+
+endif

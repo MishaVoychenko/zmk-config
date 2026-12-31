@@ -1,0 +1,5 @@
+if(CONFIG_ZMK_LILY58_RGB)
+  zephyr_include_directories(${APPLICATION_SOURCE_DIR}/include)
+  zephyr_library()
+  zephyr_library_sources(src/lily58_rgb.c)
+endif()
