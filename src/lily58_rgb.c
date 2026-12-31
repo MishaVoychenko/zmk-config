@@ -69,6 +69,9 @@ static const struct device *led_strip;
 static struct led_rgb pixels[STRIP_PIXEL_COUNT];
 static struct key_led_state key_states[LILY58_POSITION_COUNT];
 static struct k_spinlock key_states_lock;
+#if IS_ENABLED(CONFIG_ZMK_LILY58_RGB_TEST_MODE)
+static uint8_t diagnostic_led_number;
+#endif
 
 static void refresh_leds(struct k_work *work);
 K_WORK_DELAYABLE_DEFINE(refresh_work, refresh_leds);
@@ -80,7 +83,22 @@ static int refresh_leds_init(void) {
         return -ENODEV;
     }
 
-    const int err = k_work_reschedule(&refresh_work, K_NO_WAIT);
+    int err;
+#if IS_ENABLED(CONFIG_ZMK_LILY58_RGB_TEST_MODE)
+    for (int i = 0; i < STRIP_PIXEL_COUNT; i++) {
+        pixels[i].g = MAX_LED_BRIGHTNESS;
+    }
+
+    err = led_strip_update_rgb(led_strip, pixels, STRIP_PIXEL_COUNT);
+    if (err < 0) {
+        LOG_ERR("Failed to run the boot LED test (%d)", err);
+        return err;
+    }
+
+    err = k_work_reschedule(&refresh_work, K_SECONDS(2));
+#else
+    err = k_work_reschedule(&refresh_work, K_NO_WAIT);
+#endif
     if (err < 0) {
         LOG_ERR("Failed to schedule the initial LED update (%d)", err);
         return err;
@@ -95,6 +113,9 @@ static void refresh_leds(struct k_work *work) {
     const int64_t now = k_uptime_get();
     const k_spinlock_key_t key = k_spin_lock(&key_states_lock);
     memcpy(states, key_states, sizeof(states));
+#if IS_ENABLED(CONFIG_ZMK_LILY58_RGB_TEST_MODE)
+    const uint8_t diagnostic_led = diagnostic_led_number;
+#endif
     k_spin_unlock(&key_states_lock, key);
 
     memset(pixels, 0, sizeof(pixels));
@@ -127,6 +148,12 @@ static void refresh_leds(struct k_work *work) {
         pixels[led_number - 1].g = brightness;
     }
 
+#if IS_ENABLED(CONFIG_ZMK_LILY58_RGB_TEST_MODE)
+    if (diagnostic_led >= LILY58_REAR_LED_COUNT + 1 && diagnostic_led <= STRIP_PIXEL_COUNT) {
+        pixels[diagnostic_led - 1].g = MAX_LED_BRIGHTNESS;
+    }
+#endif
+
     const int err = led_strip_update_rgb(led_strip, pixels, STRIP_PIXEL_COUNT);
     if (err < 0) {
         LOG_ERR("Failed to update the RGB strip (%d)", err);
@@ -142,21 +169,34 @@ static void refresh_leds(struct k_work *work) {
 
 static int lily58_rgb_event_listener(const zmk_event_t *eh) {
     const struct zmk_position_state_changed *event = as_zmk_position_state_changed(eh);
-    if (event == NULL || event->position >= LILY58_POSITION_COUNT ||
-        !position_is_on_this_half(event->position) || led_by_position[event->position] == 0) {
+    if (event == NULL || event->position >= LILY58_POSITION_COUNT) {
         return ZMK_EV_EVENT_BUBBLE;
     }
 
+    const bool mapped_position =
+        position_is_on_this_half(event->position) && led_by_position[event->position] != 0;
     const k_spinlock_key_t key = k_spin_lock(&key_states_lock);
-    if (event->state) {
-        key_states[event->position].pressed = true;
-        key_states[event->position].fading = false;
-    } else if (key_states[event->position].pressed) {
-        key_states[event->position].pressed = false;
-        key_states[event->position].fading = true;
-        key_states[event->position].released_at = k_uptime_get();
+#if IS_ENABLED(CONFIG_ZMK_LILY58_RGB_TEST_MODE)
+    diagnostic_led_number = event->state ? led_by_position[event->position] : 0;
+#endif
+
+    if (mapped_position) {
+        if (event->state) {
+            key_states[event->position].pressed = true;
+            key_states[event->position].fading = false;
+        } else if (key_states[event->position].pressed) {
+            key_states[event->position].pressed = false;
+            key_states[event->position].fading = true;
+            key_states[event->position].released_at = k_uptime_get();
+        }
     }
     k_spin_unlock(&key_states_lock, key);
+
+#if !IS_ENABLED(CONFIG_ZMK_LILY58_RGB_TEST_MODE)
+    if (!mapped_position) {
+        return ZMK_EV_EVENT_BUBBLE;
+    }
+#endif
 
     const int err = k_work_reschedule(&refresh_work, K_NO_WAIT);
     if (err < 0) {
