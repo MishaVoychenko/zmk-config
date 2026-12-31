@@ -31,6 +31,8 @@ LOG_MODULE_REGISTER(lily58_rgb, CONFIG_ZMK_LOG_LEVEL);
 
 BUILD_ASSERT(STRIP_PIXEL_COUNT == 35, "Lily58 per-key RGB expects 35 LEDs per half");
 
+#define LILY58_IS_RIGHT_HALF (DT_PROP_OR(DT_NODELABEL(default_transform), col_offset, 0) == 6)
+
 /* Values are 1-based physical LED numbers; zero means the position has no LED. */
 static const uint8_t led_by_position[LILY58_POSITION_COUNT] = {
     [0] = 12,  [1] = 11,  [2] = 10,  [3] = 9,   [4] = 8,   [5] = 7,
@@ -44,6 +46,18 @@ static const uint8_t led_by_position[LILY58_POSITION_COUNT] = {
     [48] = 26, [49] = 25, [50] = 34, [51] = 33, [52] = 32, [53] = 31,
     [54] = 31, [55] = 32, [56] = 33, [57] = 34,
 };
+
+static bool position_is_on_this_half(uint32_t position) {
+    if (LILY58_IS_RIGHT_HALF) {
+        return (position >= 6 && position < 12) || (position >= 18 && position < 24) ||
+               (position >= 30 && position < 36) || (position >= 43 && position < 50) ||
+               (position >= 54 && position < 58);
+    }
+
+    return position < 6 || (position >= 12 && position < 18) ||
+           (position >= 24 && position < 30) || (position >= 36 && position < 43) ||
+           (position >= 50 && position < 54);
+}
 
 struct key_led_state {
     bool pressed;
@@ -128,8 +142,8 @@ static void refresh_leds(struct k_work *work) {
 
 static int lily58_rgb_event_listener(const zmk_event_t *eh) {
     const struct zmk_position_state_changed *event = as_zmk_position_state_changed(eh);
-    if (event == NULL || event->source != ZMK_POSITION_STATE_CHANGE_SOURCE_LOCAL ||
-        event->position >= LILY58_POSITION_COUNT || led_by_position[event->position] == 0) {
+    if (event == NULL || event->position >= LILY58_POSITION_COUNT ||
+        !position_is_on_this_half(event->position) || led_by_position[event->position] == 0) {
         return ZMK_EV_EVENT_BUBBLE;
     }
 
